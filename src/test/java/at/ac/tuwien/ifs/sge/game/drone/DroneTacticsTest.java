@@ -258,6 +258,9 @@ class DroneTacticsTest {
     String text = game.toTextRepresentation();
 
     assertTrue(text.contains("=== STATUS ==="));
+    assertTrue(text.contains("Attacker Energy:"));
+    assertTrue(text.contains("Defender Energy:"));
+    assertTrue(text.contains("Turn Energy:"));
     assertTrue(text.contains("Outposts:"));
     assertTrue(text.contains("Attacker Units:"));
     assertTrue(text.contains("Defender Units:"));

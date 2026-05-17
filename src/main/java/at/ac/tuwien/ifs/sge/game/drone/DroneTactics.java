@@ -18,6 +18,10 @@ public class DroneTactics implements Game<DroneAction, DroneBoard> {
     this(DroneConfiguration.defaultConfiguration());
   }
 
+  public DroneTactics(String board, int numberOfPlayers) {
+    this(configurationFromSgeInput(board, numberOfPlayers));
+  }
+
   public DroneTactics(DroneConfiguration configuration) {
     this(true, Collections.emptyList(), new DroneBoard(configuration));
   }
@@ -31,6 +35,16 @@ public class DroneTactics implements Game<DroneAction, DroneBoard> {
     this.canonical = canonical;
     this.actionRecords = new ArrayList<>(actionRecords);
     this.board = new DroneBoard(board);
+  }
+
+  private static DroneConfiguration configurationFromSgeInput(String board, int numberOfPlayers) {
+    if (numberOfPlayers != 2) {
+      throw new IllegalArgumentException("Drone Tactics requires exactly 2 players.");
+    }
+    if (board != null && !board.isBlank()) {
+      throw new IllegalArgumentException("Custom board strings are not supported yet.");
+    }
+    return DroneConfiguration.defaultConfiguration();
   }
 
   @Override

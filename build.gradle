@@ -5,6 +5,11 @@ plugins {
 group = 'at.ac.tuwien.ifs.sge'
 version = '1.0-SNAPSHOT'
 
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
 repositories {
     mavenCentral()
     maven { url = 'https://jitpack.io' }
@@ -21,6 +26,10 @@ test {
     useJUnitPlatform()
 }
 
+tasks.withType(JavaCompile).configureEach {
+    options.release = 11
+}
+
 jar {
     manifest {
         attributes(
@@ -29,4 +38,37 @@ jar {
                 "Main-Class": "at.ac.tuwien.ifs.sge.Main"
         )
     }
+}
+
+tasks.register('randomAgentJar', Jar) {
+    archiveClassifier = 'random-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.randomagent.RandomAgent",
+                "Agent-Name": "RandomAgent"
+        )
+    }
+}
+
+tasks.register('verifyRandomAgentJar') {
+    dependsOn tasks.named('randomAgentJar')
+
+    doLast {
+        def agentJar = tasks.named('randomAgentJar').get().archiveFile.get().asFile
+        def jarFile = new java.util.jar.JarFile(agentJar)
+        try {
+            def attributes = jarFile.manifest.mainAttributes
+            assert attributes.getValue("Sge-Type") == "agent"
+            assert attributes.getValue("Agent-Class") == "at.ac.tuwien.ifs.sge.agent.randomagent.RandomAgent"
+            assert attributes.getValue("Agent-Name") == "RandomAgent"
+        } finally {
+            jarFile.close()
+        }
+    }
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('verifyRandomAgentJar')
 }

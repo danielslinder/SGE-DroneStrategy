@@ -695,6 +695,10 @@ public final class DroneBoard {
     builder.append("=== STATUS ===").append('\n');
     builder.append("Round: ").append(round).append('/').append(configuration.maxRounds()).append('\n');
     builder.append("Current Player: ").append(currentPlayer).append('\n');
+    builder.append("Attacker Energy: ").append(configuration.attackerTurnEnergy()).append('\n');
+    builder.append("Defender Energy: ")
+        .append(configuration.defenderBaseTurnEnergy() + (activeOutposts() * configuration.outpostEnergyBonus()))
+        .append('\n');
     builder.append("Turn Energy: ").append(turnEnergy).append('\n');
     builder.append("Attacker Base HP: ").append(attackerBaseHp).append('\n');
     builder.append("Defender Base HP: ").append(defenderBaseHp).append('\n');

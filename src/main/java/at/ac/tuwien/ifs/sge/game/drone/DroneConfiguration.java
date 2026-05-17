@@ -10,8 +10,8 @@ import java.util.Set;
 
 public final class DroneConfiguration {
 
-  public static final int DEFAULT_WIDTH = 30;
-  public static final int DEFAULT_HEIGHT = 18;
+  public static final int DEFAULT_WIDTH = 8;
+  public static final int DEFAULT_HEIGHT = 8;
   public static final int DEFAULT_MAX_ROUNDS = 60;
   public static final int DEFAULT_ATTACKER_TURN_ENERGY = 4;
   public static final int DEFAULT_DEFENDER_BASE_TURN_ENERGY = 4;
@@ -115,9 +115,9 @@ public final class DroneConfiguration {
     units.add(new InitialUnitPlacement(DroneUnitType.JAMMER, new GridPosition(DEFAULT_WIDTH - 2, midY + 1)));
 
     List<GridPosition> outposts = List.of(
-        new GridPosition(DEFAULT_WIDTH - 4, midY - 4),
+        new GridPosition(DEFAULT_WIDTH - 4, DEFAULT_HEIGHT / 4),
         new GridPosition(DEFAULT_WIDTH - 4, midY),
-        new GridPosition(DEFAULT_WIDTH - 4, midY + 4)
+        new GridPosition(DEFAULT_WIDTH - 4, (DEFAULT_HEIGHT * 3) / 4)
     );
 
     return new DroneConfiguration(
