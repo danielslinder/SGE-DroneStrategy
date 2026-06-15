@@ -42,7 +42,16 @@ public class DroneTactics implements Game<DroneAction, DroneBoard> {
       throw new IllegalArgumentException("Drone Tactics requires exactly 2 players.");
     }
     if (board != null && !board.isBlank()) {
-      throw new IllegalArgumentException("Custom board strings are not supported yet.");
+      String trimmed = board.trim();
+      if (trimmed.startsWith("random:")) {
+        String seedValue = trimmed.substring("random:".length()).trim();
+        try {
+          return DroneConfiguration.randomizedConfiguration(Long.parseLong(seedValue));
+        } catch (NumberFormatException e) {
+          throw new IllegalArgumentException("Invalid random board seed: " + seedValue, e);
+        }
+      }
+      throw new IllegalArgumentException("Unsupported board string: " + board);
     }
     return DroneConfiguration.defaultConfiguration();
   }
@@ -80,12 +89,7 @@ public class DroneTactics implements Game<DroneAction, DroneBoard> {
 
   @Override
   public double getHeuristicValue(int playerId) {
-    DronePlayer player = DronePlayer.fromPlayerId(playerId);
-    int unitScore = board.unitsFor(player).size() * 2;
-    int baseScore = player == DronePlayer.ATTACKER ? board.attackerBaseHp() : board.defenderBaseHp();
-    int enemyBaseScore =
-        player == DronePlayer.ATTACKER ? board.defenderBaseHp() : board.attackerBaseHp();
-    return unitScore + baseScore - enemyBaseScore;
+    return board.heuristicValue(DronePlayer.fromPlayerId(playerId));
   }
 
   @Override

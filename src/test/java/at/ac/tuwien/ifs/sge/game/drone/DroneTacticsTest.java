@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -303,6 +304,37 @@ class DroneTacticsTest {
   }
 
   @Test
+  void disabledOutpostCannotBeSabotagedAgainUntilReactivated() {
+    DroneConfiguration configuration = new DroneConfiguration(
+        6,
+        4,
+        10,
+        4,
+        4,
+        1,
+        10,
+        10,
+        3,
+        new GridPosition(0, 1),
+        new GridPosition(5, 1),
+        List.of(),
+        List.of(new GridPosition(2, 1)),
+        List.of(
+            new DroneConfiguration.InitialUnitPlacement(DroneUnitType.SABOTEUR, new GridPosition(1, 1)),
+            new DroneConfiguration.InitialUnitPlacement(DroneUnitType.INTERCEPTOR, new GridPosition(4, 1))
+        )
+    );
+    DroneTactics game = new DroneTactics(configuration);
+
+    game = (DroneTactics) game.doAction(DroneAction.sabotageOutpost(1, new GridPosition(2, 1)));
+    game = (DroneTactics) game.doAction(selectAction(game, action -> action.type() == DroneActionType.MOVE));
+
+    assertFalse(game.isValidAction(DroneAction.sabotageOutpost(1, new GridPosition(2, 1))));
+    assertTrue(game.getPossibleActions().stream()
+        .noneMatch(action -> action.type() == DroneActionType.SABOTAGE_OUTPOST));
+  }
+
+  @Test
   void shieldReducesNextIncomingDamageThenExpires() {
     DroneConfiguration configuration = new DroneConfiguration(
         6,
@@ -407,6 +439,157 @@ class DroneTacticsTest {
     assertTrue(actions.stream().anyMatch(action -> action.type() == DroneActionType.MOVE
         || action.type() == DroneActionType.ATTACK
         || action.type() == DroneActionType.ATTACK_STRUCTURE));
+  }
+
+  @Test
+  void heuristicPrefersAdvancingTowardObjectiveOverSpawnProduction() {
+    DroneConfiguration configuration = new DroneConfiguration(
+        6,
+        3,
+        12,
+        4,
+        4,
+        0,
+        10,
+        8,
+        3,
+        new GridPosition(0, 1),
+        new GridPosition(5, 1),
+        List.of(),
+        List.of(),
+        List.of(new DroneConfiguration.InitialUnitPlacement(DroneUnitType.STRIKER, new GridPosition(1, 1)))
+    );
+    DroneTactics game = new DroneTactics(configuration);
+
+    DroneTactics advanced = (DroneTactics) game.doAction(DroneAction.move(1, new GridPosition(3, 1)));
+    DroneTactics produced = (DroneTactics) game.doAction(DroneAction.produce(DroneUnitType.STRIKER,
+        new GridPosition(0, 0)));
+
+    assertTrue(advanced.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId())
+        > produced.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId()));
+  }
+
+  @Test
+  void heuristicRewardsDamagingEnemyBaseAndOutposts() {
+    DroneConfiguration configuration = new DroneConfiguration(
+        6,
+        3,
+        12,
+        4,
+        4,
+        1,
+        10,
+        8,
+        4,
+        new GridPosition(0, 1),
+        new GridPosition(5, 1),
+        List.of(),
+        List.of(new GridPosition(3, 1)),
+        List.of(new DroneConfiguration.InitialUnitPlacement(DroneUnitType.STRIKER, new GridPosition(4, 1)))
+    );
+    DroneTactics game = new DroneTactics(configuration);
+    double initial = game.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId());
+
+    DroneTactics afterBaseHit = (DroneTactics) game.doAction(DroneAction.attackStructure(1, new GridPosition(5, 1)));
+    assertTrue(afterBaseHit.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId()) > initial);
+
+    DroneConfiguration outpostConfiguration = new DroneConfiguration(
+        6,
+        3,
+        12,
+        4,
+        4,
+        1,
+        10,
+        8,
+        4,
+        new GridPosition(0, 1),
+        new GridPosition(5, 1),
+        List.of(),
+        List.of(new GridPosition(3, 1)),
+        List.of(new DroneConfiguration.InitialUnitPlacement(DroneUnitType.STRIKER, new GridPosition(2, 1)))
+    );
+    DroneTactics outpostGame = new DroneTactics(outpostConfiguration);
+    double beforeOutpostHit = outpostGame.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId());
+    DroneTactics afterOutpostHit =
+        (DroneTactics) outpostGame.doAction(DroneAction.attackStructure(1, new GridPosition(3, 1)));
+
+    assertTrue(afterOutpostHit.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId()) > beforeOutpostHit);
+  }
+
+  @Test
+  void heuristicRewardsDamagingEnemyUnits() {
+    Map<DroneUnitType, DroneConfiguration.UnitRules> rules =
+        new EnumMap<>(DroneConfiguration.defaultUnitRules());
+    rules.put(DroneUnitType.INTERCEPTOR, new DroneConfiguration.UnitRules(1, 2, 4, 1, 1));
+    DroneConfiguration configuration = new DroneConfiguration(
+        6,
+        3,
+        12,
+        4,
+        4,
+        0,
+        10,
+        8,
+        3,
+        1,
+        2,
+        2,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        rules,
+        new GridPosition(0, 1),
+        new GridPosition(5, 1),
+        List.of(),
+        List.of(),
+        List.of(
+            new DroneConfiguration.InitialUnitPlacement(DroneUnitType.STRIKER, new GridPosition(2, 1)),
+            new DroneConfiguration.InitialUnitPlacement(DroneUnitType.INTERCEPTOR, new GridPosition(3, 1))
+        )
+    );
+    DroneTactics game = new DroneTactics(configuration);
+    double initial = game.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId());
+
+    DroneTactics afterKill = (DroneTactics) game.doAction(DroneAction.attack(1, 2));
+
+    assertTrue(afterKill.getHeuristicValue(DronePlayer.ATTACKER.getPlayerId()) > initial);
+    assertTrue(afterKill.getBoard().unitHp(2).isEmpty());
+  }
+
+  @Test
+  void heuristicRewardsRemovingThreatsAdjacentToOwnBase() {
+    DroneConfiguration configuration = new DroneConfiguration(
+        6,
+        3,
+        12,
+        4,
+        4,
+        0,
+        10,
+        8,
+        3,
+        new GridPosition(0, 1),
+        new GridPosition(5, 1),
+        List.of(),
+        List.of(),
+        List.of(
+            new DroneConfiguration.InitialUnitPlacement(DroneUnitType.SABOTEUR, new GridPosition(3, 1)),
+            new DroneConfiguration.InitialUnitPlacement(DroneUnitType.GUARDIAN, new GridPosition(4, 0)),
+            new DroneConfiguration.InitialUnitPlacement(DroneUnitType.INTERCEPTOR, new GridPosition(5, 2))
+        )
+    );
+    DroneTactics game = new DroneTactics(configuration);
+    game = (DroneTactics) game.doAction(DroneAction.move(1, new GridPosition(4, 1)));
+
+    DroneTactics afterKill = (DroneTactics) game.doAction(DroneAction.attack(2, 1));
+    DroneTactics afterIrrelevantMove = (DroneTactics) game.doAction(DroneAction.move(3, new GridPosition(3, 2)));
+
+    assertTrue(afterKill.getHeuristicValue(DronePlayer.DEFENDER.getPlayerId())
+        > afterIrrelevantMove.getHeuristicValue(DronePlayer.DEFENDER.getPlayerId()));
   }
 
   @Test

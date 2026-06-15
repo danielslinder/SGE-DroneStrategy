@@ -148,6 +148,14 @@ public final class DroneConfiguration {
     );
   }
 
+  public static DroneConfiguration randomizedConfiguration(long seed) {
+    return randomizedConfiguration(DEFAULT_WIDTH, DEFAULT_HEIGHT, seed);
+  }
+
+  public static DroneConfiguration randomizedConfiguration(int width, int height, long seed) {
+    return DroneScenarioGenerator.generate(width, height, seed);
+  }
+
   public static DroneConfiguration smallTestConfiguration() {
     return new DroneConfiguration(
         8,

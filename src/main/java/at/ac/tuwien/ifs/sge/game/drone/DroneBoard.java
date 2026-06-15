@@ -149,6 +149,160 @@ public final class DroneBoard {
     return Collections.unmodifiableList(result);
   }
 
+  public double heuristicValue(DronePlayer player) {
+    Optional<Integer> winner = winnerPlayerId();
+    if (winner.isPresent()) {
+      return winner.get() == player.getPlayerId() ? 100_000D : -100_000D;
+    }
+    return sideScore(player) - sideScore(player.opponent());
+  }
+
+  private double sideScore(DronePlayer player) {
+    double score = 0D;
+    score += ownBaseHp(player) * baseWeight(player);
+    score += cappedUnitHpScore(player);
+    score -= spawnCrowdingPenalty(player);
+    score -= baseThreatPenalty(player);
+    score += progressScore(player);
+    if (player == DronePlayer.DEFENDER) {
+      score += defenderOutpostScore();
+    }
+    return score;
+  }
+
+  private int ownBaseHp(DronePlayer player) {
+    return player == DronePlayer.ATTACKER ? attackerBaseHp : defenderBaseHp;
+  }
+
+  private int baseWeight(DronePlayer player) {
+    return player == DronePlayer.ATTACKER ? 35 : 60;
+  }
+
+  private double cappedUnitHpScore(DronePlayer player) {
+    int hp = 0;
+    for (DroneUnit unit : units.values()) {
+      if (unit.owner() == player) {
+        hp += unit.hp();
+      }
+    }
+    int efficientHp = Math.min(hp, 18);
+    int extraHp = Math.max(0, hp - efficientHp);
+    return (efficientHp * 8D) + (extraHp * 2D);
+  }
+
+  private double spawnCrowdingPenalty(DronePlayer player) {
+    double penalty = 0D;
+    for (DroneUnit unit : units.values()) {
+      if (unit.owner() == player && isSpawnZone(player, unit.position())) {
+        penalty += unit.hp() * 10D;
+      }
+    }
+    return penalty;
+  }
+
+  private double baseThreatPenalty(DronePlayer player) {
+    GridPosition base = player == DronePlayer.ATTACKER
+        ? configuration.attackerBasePosition()
+        : configuration.defenderBasePosition();
+    double threatWeight = player == DronePlayer.DEFENDER ? 180D : 120D;
+    double penalty = 0D;
+    for (DroneUnit unit : units.values()) {
+      if (unit.owner() != player) {
+        int distance = unit.position().manhattanDistance(base);
+        if (distance <= 2) {
+          penalty += (3 - distance) * threatWeight;
+        }
+      }
+    }
+    return penalty;
+  }
+
+  private double progressScore(DronePlayer player) {
+    double score = 0D;
+    for (DroneUnit unit : units.values()) {
+      if (unit.owner() != player || isSpawnZone(player, unit.position())) {
+        continue;
+      }
+      if (player == DronePlayer.ATTACKER) {
+        score += attackerProgress(unit);
+      } else {
+        score += defenderProgress(unit);
+      }
+    }
+    return score;
+  }
+
+  private double attackerProgress(DroneUnit unit) {
+    int maxDistance = width() + height();
+    int baseDistance = defenderBaseHp > 0
+        ? unit.position().manhattanDistance(configuration.defenderBasePosition())
+        : maxDistance;
+    int baseProgress = Math.max(0, maxDistance - baseDistance);
+    int outpostProgress = Math.max(0, maxDistance - nearestAliveOutpostDistance(unit.position()));
+    return (baseProgress * attackerRoleWeight(unit.unitType()) * 4D)
+        + (outpostProgress * attackerOutpostWeight(unit.unitType()));
+  }
+
+  private int nearestAliveOutpostDistance(GridPosition position) {
+    int nearest = width() + height();
+    for (OutpostState outpost : outposts.values()) {
+      if (outpost.isAlive()) {
+        nearest = Math.min(nearest, position.manhattanDistance(outpost.position()));
+      }
+    }
+    return nearest;
+  }
+
+  private double attackerRoleWeight(DroneUnitType unitType) {
+    switch (unitType) {
+      case STRIKER:
+        return 5D;
+      case SABOTEUR:
+        return 2D;
+      case ESCORT:
+        return 1D;
+      default:
+        return 1D;
+    }
+  }
+
+  private double attackerOutpostWeight(DroneUnitType unitType) {
+    return unitType == DroneUnitType.SABOTEUR ? 3D : 1D;
+  }
+
+  private double defenderProgress(DroneUnit unit) {
+    int defenseDistance = nearestEnemyDistance(unit.position(), DronePlayer.ATTACKER);
+    int defensePressure = defenseDistance == Integer.MAX_VALUE ? 0 : Math.max(0, width() + height() - defenseDistance);
+    int baseDefense = Math.max(0,
+        width() + height() - unit.position().manhattanDistance(configuration.defenderBasePosition()));
+    double unitWeight = unit.unitType() == DroneUnitType.GUARDIAN ? 2D : 3D;
+    return (defensePressure * unitWeight) + (baseDefense * 2D);
+  }
+
+  private int nearestEnemyDistance(GridPosition position, DronePlayer enemy) {
+    int nearest = Integer.MAX_VALUE;
+    for (DroneUnit unit : units.values()) {
+      if (unit.owner() == enemy) {
+        nearest = Math.min(nearest, position.manhattanDistance(unit.position()));
+      }
+    }
+    return nearest;
+  }
+
+  private double defenderOutpostScore() {
+    double score = 0D;
+    for (OutpostState outpost : outposts.values()) {
+      if (!outpost.isAlive()) {
+        continue;
+      }
+      score += outpost.hp() * 8D;
+      if (outpost.isActive()) {
+        score += 10D;
+      }
+    }
+    return score;
+  }
+
   public Optional<Integer> winnerPlayerId() {
     if (defenderBaseHp <= 0) {
       return Optional.of(DronePlayer.ATTACKER.getPlayerId());
@@ -247,7 +401,7 @@ public final class DroneBoard {
           return;
         }
         for (OutpostState outpost : outposts.values()) {
-          if (outpost.isAlive()
+          if (outpost.isActive()
               && position.manhattanDistance(outpost.position()) == 1
               && !isJammed(outpost.position())) {
             actions.add(DroneAction.sabotageOutpost(unit.id(), outpost.position()));
@@ -369,7 +523,7 @@ public final class DroneBoard {
       return false;
     }
     OutpostState outpost = outpostAt(action.targetStructureCell()).orElse(null);
-    if (outpost == null || !outpost.isAlive()) {
+    if (outpost == null || !outpost.isActive()) {
       return false;
     }
     return saboteur.position().manhattanDistance(outpost.position()) == 1
@@ -658,6 +812,12 @@ public final class DroneBoard {
       }
     }
     return cells;
+  }
+
+  private boolean isSpawnZone(DronePlayer player, GridPosition position) {
+    return player == DronePlayer.ATTACKER
+        ? position.x() <= 1
+        : position.x() >= width() - 2;
   }
 
   public String toTextRepresentation() {

@@ -52,6 +52,30 @@ tasks.register('randomAgentJar', Jar) {
     }
 }
 
+tasks.register('breadthFirstSearchAgentJar', Jar) {
+    archiveClassifier = 'breadth-first-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.searchagent.BreadthFirstSearchAgent",
+                "Agent-Name": "BreadthFirstSearchAgent"
+        )
+    }
+}
+
+tasks.register('depthFirstSearchAgentJar', Jar) {
+    archiveClassifier = 'depth-first-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.searchagent.DepthFirstSearchAgent",
+                "Agent-Name": "DepthFirstSearchAgent"
+        )
+    }
+}
+
 tasks.register('verifyRandomAgentJar') {
     dependsOn tasks.named('randomAgentJar')
 
@@ -69,6 +93,42 @@ tasks.register('verifyRandomAgentJar') {
     }
 }
 
+tasks.register('verifyBreadthFirstSearchAgentJar') {
+    dependsOn tasks.named('breadthFirstSearchAgentJar')
+
+    doLast {
+        def agentJar = tasks.named('breadthFirstSearchAgentJar').get().archiveFile.get().asFile
+        def jarFile = new java.util.jar.JarFile(agentJar)
+        try {
+            def attributes = jarFile.manifest.mainAttributes
+            assert attributes.getValue("Sge-Type") == "agent"
+            assert attributes.getValue("Agent-Class") == "at.ac.tuwien.ifs.sge.agent.searchagent.BreadthFirstSearchAgent"
+            assert attributes.getValue("Agent-Name") == "BreadthFirstSearchAgent"
+        } finally {
+            jarFile.close()
+        }
+    }
+}
+
+tasks.register('verifyDepthFirstSearchAgentJar') {
+    dependsOn tasks.named('depthFirstSearchAgentJar')
+
+    doLast {
+        def agentJar = tasks.named('depthFirstSearchAgentJar').get().archiveFile.get().asFile
+        def jarFile = new java.util.jar.JarFile(agentJar)
+        try {
+            def attributes = jarFile.manifest.mainAttributes
+            assert attributes.getValue("Sge-Type") == "agent"
+            assert attributes.getValue("Agent-Class") == "at.ac.tuwien.ifs.sge.agent.searchagent.DepthFirstSearchAgent"
+            assert attributes.getValue("Agent-Name") == "DepthFirstSearchAgent"
+        } finally {
+            jarFile.close()
+        }
+    }
+}
+
 tasks.named('build') {
     dependsOn tasks.named('verifyRandomAgentJar')
+    dependsOn tasks.named('verifyBreadthFirstSearchAgentJar')
+    dependsOn tasks.named('verifyDepthFirstSearchAgentJar')
 }
