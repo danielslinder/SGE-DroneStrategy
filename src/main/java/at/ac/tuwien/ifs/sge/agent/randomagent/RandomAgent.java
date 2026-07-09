@@ -1,7 +1,9 @@
 package at.ac.tuwien.ifs.sge.agent.randomagent;
 
 import at.ac.tuwien.ifs.sge.agent.AbstractGameAgent;
+import at.ac.tuwien.ifs.sge.agent.AgentDecisionStats;
 import at.ac.tuwien.ifs.sge.agent.GameAgent;
+import at.ac.tuwien.ifs.sge.agent.InstrumentedAgent;
 import at.ac.tuwien.ifs.sge.engine.Logger;
 import at.ac.tuwien.ifs.sge.game.Game;
 import java.util.ArrayList;
@@ -10,15 +12,16 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 public class RandomAgent<G extends Game<A, ?>, A> extends AbstractGameAgent<G, A>
-    implements GameAgent<G, A> {
+    implements GameAgent<G, A>, InstrumentedAgent {
 
   public static final long DEFAULT_SEED = 20260325L;
   public static final String SEED_PROPERTY = "sge.random.seed";
 
   private final long seed;
+  private AgentDecisionStats lastDecisionStats = AgentDecisionStats.EMPTY;
 
   public RandomAgent() {
-    this((Logger) null);
+    this(null);
   }
 
   public RandomAgent(Logger log) {
@@ -43,13 +46,23 @@ public class RandomAgent<G extends Game<A, ?>, A> extends AbstractGameAgent<G, A
 
   @Override
   public A computeNextAction(G game, long computationTime, TimeUnit timeUnit) {
+    long start = System.nanoTime();
     Set<A> possibleActions = game.getPossibleActions();
     if (possibleActions.isEmpty()) {
+      lastDecisionStats = new AgentDecisionStats(System.nanoTime() - start, 0, 0, 0, 0, -1, "no-actions");
       return null;
     }
 
     List<A> actions = new ArrayList<>(possibleActions);
-    return actions.get(random.nextInt(actions.size()));
+    int selected = random.nextInt(actions.size());
+    lastDecisionStats = new AgentDecisionStats(System.nanoTime() - start, 1, 0, 0,
+        actions.size(), selected, "selected");
+    return actions.get(selected);
+  }
+
+  @Override
+  public AgentDecisionStats lastDecisionStats() {
+    return lastDecisionStats;
   }
 
   private static long resolveSeed() {

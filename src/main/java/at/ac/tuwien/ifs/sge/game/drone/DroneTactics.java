@@ -5,7 +5,6 @@ import at.ac.tuwien.ifs.sge.game.Game;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 public class DroneTactics implements Game<DroneAction, DroneBoard> {
@@ -43,13 +42,31 @@ public class DroneTactics implements Game<DroneAction, DroneBoard> {
     }
     if (board != null && !board.isBlank()) {
       String trimmed = board.trim();
-      if (trimmed.startsWith("random:")) {
-        String seedValue = trimmed.substring("random:".length()).trim();
-        try {
-          return DroneConfiguration.randomizedConfiguration(Long.parseLong(seedValue));
-        } catch (NumberFormatException e) {
-          throw new IllegalArgumentException("Invalid random board seed: " + seedValue, e);
+      if (trimmed.startsWith("preset:")) {
+        return DroneBenchmarkPreset.fromId(trimmed.substring("preset:".length())).configuration();
+      }
+      for (String presetId : DroneBenchmarkPreset.ids()) {
+        if (presetId.equalsIgnoreCase(trimmed)) {
+          return DroneBenchmarkPreset.fromId(trimmed).configuration();
         }
+      }
+      if (trimmed.startsWith("random:")) {
+        String[] parts = trimmed.split(":");
+        try {
+          if (parts.length == 2) {
+            return DroneConfiguration.randomizedConfiguration(Long.parseLong(parts[1].trim()));
+          }
+          if (parts.length == 4) {
+            long seed = Long.parseLong(parts[1].trim());
+            int width = Integer.parseInt(parts[2].trim());
+            int height = Integer.parseInt(parts[3].trim());
+            return DroneConfiguration.randomizedConfiguration(width, height, seed);
+          }
+        } catch (NumberFormatException e) {
+          throw new IllegalArgumentException("Invalid random board string: " + board, e);
+        }
+        throw new IllegalArgumentException("Unsupported random board string: " + board
+            + ". Use random:<seed> or random:<seed>:<width>:<height>.");
       }
       throw new IllegalArgumentException("Unsupported board string: " + board);
     }
@@ -83,8 +100,7 @@ public class DroneTactics implements Game<DroneAction, DroneBoard> {
 
   @Override
   public double getUtilityValue(int playerId) {
-    Optional<Integer> winner = board.winnerPlayerId();
-    return winner.isPresent() && winner.get() == playerId ? 1D : 0D;
+    return board.utilityValue(DronePlayer.fromPlayerId(playerId));
   }
 
   @Override

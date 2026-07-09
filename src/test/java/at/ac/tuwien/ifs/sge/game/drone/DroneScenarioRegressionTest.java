@@ -132,6 +132,72 @@ class DroneScenarioRegressionTest {
   }
 
   @Test
+  void allBenchmarkPresetsArePlayable() {
+    for (String presetId : DroneBenchmarkPreset.ids()) {
+      DroneTactics game = new DroneTactics("preset:" + presetId, 2);
+
+      assertFalse(game.getPossibleActions().isEmpty(), presetId);
+      assertEquals(DronePlayer.ATTACKER.getPlayerId(), game.getCurrentPlayer(), presetId);
+    }
+  }
+
+  @Test
+  void sgePresetBoardStringAndBarePresetIdAreEquivalent() {
+    DroneTactics explicit = new DroneTactics("preset:asymmetry-medium", 2);
+    DroneTactics bare = new DroneTactics("asymmetry-medium", 2);
+
+    assertEquals(explicit.toTextRepresentation(), bare.toTextRepresentation());
+    assertEquals(explicit.stateHash(), bare.stateHash());
+  }
+
+  @Test
+  void officialCompetitionAndThesisPresetsUseStableStudentFriendlyRules() {
+    DroneConfiguration competition = DroneBenchmarkPreset.fromId("competition-v1").configuration();
+    DroneConfiguration thesis = DroneBenchmarkPreset.fromId("thesis-v1").configuration();
+
+    assertEquals(10, competition.width());
+    assertEquals(8, competition.height());
+    assertEquals(8, competition.unitCapPerPlayer());
+    assertEquals(DroneConfiguration.OFFICIAL_NO_PROGRESS_ROUND_LIMIT,
+        competition.noProgressRoundLimit());
+    assertFalse(competition.obstacleCells().isEmpty());
+
+    assertEquals(10, thesis.width());
+    assertEquals(8, thesis.height());
+    assertEquals(10, thesis.unitCapPerPlayer());
+    assertEquals(3, thesis.outpostPositions().size());
+    assertEquals(DroneConfiguration.OFFICIAL_NO_PROGRESS_ROUND_LIMIT,
+        thesis.noProgressRoundLimit());
+  }
+
+  @Test
+  void asymmetryPresetsKeepCoreBoardStableAndVaryDefenderStrength() {
+    DroneConfiguration low = DroneBenchmarkPreset.fromId("asymmetry-low").configuration();
+    DroneConfiguration medium = DroneBenchmarkPreset.fromId("asymmetry-medium").configuration();
+    DroneConfiguration high = DroneBenchmarkPreset.fromId("asymmetry-high").configuration();
+
+    assertEquals(medium.width(), low.width());
+    assertEquals(medium.height(), high.height());
+    assertEquals(medium.obstacleCells(), low.obstacleCells());
+    assertEquals(medium.obstacleCells(), high.obstacleCells());
+    assertEquals(2, low.outpostPositions().size());
+    assertEquals(3, medium.outpostPositions().size());
+    assertEquals(3, high.outpostPositions().size());
+    assertTrue(low.defenderBaseHp() < medium.defenderBaseHp());
+    assertTrue(medium.defenderBaseHp() < high.defenderBaseHp());
+    assertTrue(medium.defenderBaseTurnEnergy() < high.defenderBaseTurnEnergy());
+  }
+
+  @Test
+  void sgeRandomBoardStringAcceptsExplicitDimensions() {
+    DroneTactics game = new DroneTactics("random:42:10:6", 2);
+
+    assertEquals(10, game.getBoard().width());
+    assertEquals(6, game.getBoard().height());
+    assertFalse(game.getPossibleActions().isEmpty());
+  }
+
+  @Test
   void fullTurnSequenceRemainsStable() {
     DroneConfiguration configuration = new DroneConfiguration(
         7,

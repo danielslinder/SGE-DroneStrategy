@@ -1,15 +1,16 @@
 package at.ac.tuwien.ifs.sge.game.drone;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -28,6 +29,7 @@ public final class DroneBoard {
   private int round;
   private DronePlayer currentPlayer;
   private int turnEnergy;
+  private int pliesSinceProgress;
   private String lastAction;
 
   public DroneBoard(DroneConfiguration configuration) {
@@ -44,6 +46,7 @@ public final class DroneBoard {
     this.round = 1;
     this.currentPlayer = DronePlayer.ATTACKER;
     this.turnEnergy = configuration.attackerTurnEnergy();
+    this.pliesSinceProgress = 0;
     this.lastAction = "N/A";
 
     int outpostId = 1;
@@ -81,6 +84,7 @@ public final class DroneBoard {
     this.round = source.round;
     this.currentPlayer = source.currentPlayer;
     this.turnEnergy = source.turnEnergy;
+    this.pliesSinceProgress = source.pliesSinceProgress;
     this.lastAction = source.lastAction;
   }
 
@@ -123,6 +127,10 @@ public final class DroneBoard {
     return turnEnergy;
   }
 
+  public int pliesSinceProgress() {
+    return pliesSinceProgress;
+  }
+
   public int attackerBaseHp() {
     return attackerBaseHp;
   }
@@ -131,12 +139,65 @@ public final class DroneBoard {
     return defenderBaseHp;
   }
 
+  public int baseHp(DronePlayer player) {
+    return player == DronePlayer.ATTACKER ? attackerBaseHp : defenderBaseHp;
+  }
+
+  public int baseMaxHp(DronePlayer player) {
+    return player == DronePlayer.ATTACKER
+        ? configuration.attackerBaseHp()
+        : configuration.defenderBaseHp();
+  }
+
+  public GridPosition basePosition(DronePlayer player) {
+    return player == DronePlayer.ATTACKER
+        ? configuration.attackerBasePosition()
+        : configuration.defenderBasePosition();
+  }
+
   public String lastAction() {
     return lastAction;
   }
 
+  DroneConfiguration configuration() {
+    return configuration;
+  }
+
   public int activeOutposts() {
     return (int) outposts.values().stream().filter(OutpostState::isActive).count();
+  }
+
+  public int totalOutposts() {
+    return outposts.size();
+  }
+
+  public int aliveOutposts() {
+    return (int) outposts.values().stream().filter(OutpostState::isAlive).count();
+  }
+
+  public int disabledOutposts() {
+    return (int) outposts.values().stream().filter(OutpostState::isDisabled).count();
+  }
+
+  public String outpostStatusSummary() {
+    StringBuilder builder = new StringBuilder();
+    for (OutpostState outpost : outposts.values()) {
+      if (builder.length() > 0) {
+        builder.append(';');
+      }
+      builder.append('O').append(outpost.id())
+          .append('@').append(outpost.position())
+          .append(":hp=").append(outpost.hp())
+          .append(":state=");
+      if (!outpost.isAlive()) {
+        builder.append("destroyed");
+      } else if (outpost.isDisabled()) {
+        builder.append("disabled(").append(outpost.disabledTurnsRemaining()).append(')');
+      } else {
+        builder.append("active");
+      }
+    }
+    return builder.toString();
   }
 
   public Collection<DroneUnitType> unitsFor(DronePlayer player) {
@@ -150,9 +211,19 @@ public final class DroneBoard {
   }
 
   public double heuristicValue(DronePlayer player) {
-    Optional<Integer> winner = winnerPlayerId();
-    if (winner.isPresent()) {
-      return winner.get() == player.getPlayerId() ? 100_000D : -100_000D;
+    Optional<DroneTerminalReason> terminalReason = terminalReason();
+    if (terminalReason.isPresent()) {
+      switch (terminalReason.get()) {
+        case ATTACKER_DESTROYED_DEFENDER_BASE:
+          return player == DronePlayer.ATTACKER ? 100_000D : -100_000D;
+        case DEFENDER_DESTROYED_ATTACKER_BASE:
+          return player == DronePlayer.DEFENDER ? 100_000D : -100_000D;
+        case DEFENDER_TIMEOUT:
+        case NO_PROGRESS_ADJUDICATION:
+          return (utilityValue(player) - utilityValue(player.opponent())) * 100_000D;
+        default:
+          throw new IllegalStateException("Unhandled terminal reason: " + terminalReason.get());
+      }
     }
     return sideScore(player) - sideScore(player.opponent());
   }
@@ -304,16 +375,74 @@ public final class DroneBoard {
   }
 
   public Optional<Integer> winnerPlayerId() {
+    Optional<DroneTerminalReason> terminalReason = terminalReason();
+    if (terminalReason.isEmpty()) {
+      return Optional.empty();
+    }
+    switch (terminalReason.get()) {
+      case ATTACKER_DESTROYED_DEFENDER_BASE:
+        return Optional.of(DronePlayer.ATTACKER.getPlayerId());
+      case DEFENDER_DESTROYED_ATTACKER_BASE:
+      case DEFENDER_TIMEOUT:
+        return Optional.of(DronePlayer.DEFENDER.getPlayerId());
+      case NO_PROGRESS_ADJUDICATION:
+        double defenderUtility = defenderTimeoutUtility();
+        return Optional.of(defenderUtility >= 0.5D
+            ? DronePlayer.DEFENDER.getPlayerId()
+            : DronePlayer.ATTACKER.getPlayerId());
+      default:
+        throw new IllegalStateException("Unhandled terminal reason: " + terminalReason.get());
+    }
+  }
+
+  public Optional<DroneTerminalReason> terminalReason() {
     if (defenderBaseHp <= 0) {
-      return Optional.of(DronePlayer.ATTACKER.getPlayerId());
+      return Optional.of(DroneTerminalReason.ATTACKER_DESTROYED_DEFENDER_BASE);
     }
     if (attackerBaseHp <= 0) {
-      return Optional.of(DronePlayer.DEFENDER.getPlayerId());
+      return Optional.of(DroneTerminalReason.DEFENDER_DESTROYED_ATTACKER_BASE);
     }
     if (round > configuration.maxRounds()) {
-      return Optional.of(DronePlayer.DEFENDER.getPlayerId());
+      return Optional.of(DroneTerminalReason.DEFENDER_TIMEOUT);
+    }
+    if (configuration.noProgressRoundLimit() > 0
+        && pliesSinceProgress >= configuration.noProgressRoundLimit() * 2) {
+      return Optional.of(DroneTerminalReason.NO_PROGRESS_ADJUDICATION);
     }
     return Optional.empty();
+  }
+
+  public double utilityValue(DronePlayer player) {
+    Optional<DroneTerminalReason> terminalReason = terminalReason();
+    if (terminalReason.isEmpty()) {
+      return 0D;
+    }
+    switch (terminalReason.get()) {
+      case ATTACKER_DESTROYED_DEFENDER_BASE:
+        return player == DronePlayer.ATTACKER ? 1D : 0D;
+      case DEFENDER_DESTROYED_ATTACKER_BASE:
+        return player == DronePlayer.DEFENDER ? 1D : 0D;
+      case DEFENDER_TIMEOUT:
+      case NO_PROGRESS_ADJUDICATION:
+        double defenderUtility = defenderTimeoutUtility();
+        return player == DronePlayer.DEFENDER ? defenderUtility : 1D - defenderUtility;
+      default:
+        throw new IllegalStateException("Unhandled terminal reason: " + terminalReason.get());
+    }
+  }
+
+  public double defenderTimeoutUtility() {
+    double defenderBaseRatio = ratio(defenderBaseHp, configuration.defenderBaseHp());
+    double attackerBaseDamageRatio = 1D - ratio(attackerBaseHp, configuration.attackerBaseHp());
+    double outpostRatio = maximumOutpostHp() == 0 ? 0.5D : ratio(totalOutpostHp(), maximumOutpostHp());
+    double attackerPressure = attackerPressureOnDefenderBase();
+
+    double utility = 0.60D;
+    utility += (defenderBaseRatio - 0.5D) * 0.20D;
+    utility += (attackerBaseDamageRatio - 0.5D) * 0.15D;
+    utility += (outpostRatio - 0.5D) * 0.10D;
+    utility -= attackerPressure * 0.20D;
+    return clamp(utility, 0.35D, 0.85D);
   }
 
   public Set<DroneAction> getPossibleActions() {
@@ -348,6 +477,9 @@ public final class DroneBoard {
       if (unitType.owner() != currentPlayer || configuration.unitProductionCost(unitType) > turnEnergy) {
         continue;
       }
+      if (configuration.unitCapPerPlayer() > 0 && unitCount(currentPlayer) >= configuration.unitCapPerPlayer()) {
+        continue;
+      }
       for (GridPosition spawnCell : spawnCells(currentPlayer)) {
         if (!isBlockedCell(spawnCell)) {
           actions.add(DroneAction.produce(unitType, spawnCell));
@@ -358,17 +490,42 @@ public final class DroneBoard {
   }
 
   private void addMoveActions(DroneUnit unit, Set<DroneAction> actions) {
-    GridPosition position = unit.position();
-    for (int x = 0; x < width(); x++) {
-      for (int y = 0; y < height(); y++) {
-        GridPosition destination = new GridPosition(x, y);
-        if (position.manhattanDistance(destination) <= configuration.unitMovementRange(unit.unitType())
-            && !destination.equals(position)
-            && !isBlockedCell(destination)) {
-          actions.add(DroneAction.move(unit.id(), destination));
+    for (GridPosition destination : reachableMoveDestinations(unit)) {
+      actions.add(DroneAction.move(unit.id(), destination));
+    }
+  }
+
+  private Set<GridPosition> reachableMoveDestinations(DroneUnit unit) {
+    Set<GridPosition> reachable = new TreeSet<>(
+        (left, right) -> left.x() != right.x() ? Integer.compare(left.x(), right.x())
+            : Integer.compare(left.y(), right.y()));
+    GridPosition start = unit.position();
+    int range = configuration.unitMovementRange(unit.unitType());
+    boolean[][] visited = new boolean[height()][width()];
+    Queue<MoveStep> queue = new ArrayDeque<>();
+    visited[start.y()][start.x()] = true;
+    queue.add(new MoveStep(start, 0));
+
+    while (!queue.isEmpty()) {
+      MoveStep current = queue.remove();
+      if (current.distance > 0) {
+        reachable.add(current.position);
+      }
+      if (current.distance >= range) {
+        continue;
+      }
+      for (GridPosition neighbor : orthogonalNeighbors(current.position)) {
+        if (!isInside(neighbor) || visited[neighbor.y()][neighbor.x()]) {
+          continue;
         }
+        if (isBlockedCell(neighbor)) {
+          continue;
+        }
+        visited[neighbor.y()][neighbor.x()] = true;
+        queue.add(new MoveStep(neighbor, current.distance + 1));
       }
     }
+    return reachable;
   }
 
   private void addAttackActions(DroneUnit attacker, Set<DroneAction> actions) {
@@ -471,9 +628,7 @@ public final class DroneBoard {
     if (unit == null || unit.owner() != currentPlayer || !isInside(action.destination())) {
       return false;
     }
-    return !action.destination().equals(unit.position())
-        && unit.position().manhattanDistance(action.destination()) <= configuration.unitMovementRange(unit.unitType())
-        && !isBlockedCell(action.destination());
+    return reachableMoveDestinations(unit).contains(action.destination());
   }
 
   private boolean isValidAttack(DroneAction action) {
@@ -505,6 +660,9 @@ public final class DroneBoard {
     }
     if (action.producedUnitType().owner() != currentPlayer
         || configuration.unitProductionCost(action.producedUnitType()) > turnEnergy) {
+      return false;
+    }
+    if (configuration.unitCapPerPlayer() > 0 && unitCount(currentPlayer) >= configuration.unitCapPerPlayer()) {
       return false;
     }
     if (!isInside(action.destination()) || !spawnCells(currentPlayer).contains(action.destination())) {
@@ -574,6 +732,7 @@ public final class DroneBoard {
     if (!isValidAction(action)) {
       throw new IllegalArgumentException("Invalid action: " + action);
     }
+    boolean madeProgress = false;
     switch (action.type()) {
       case PASS:
         break;
@@ -582,11 +741,11 @@ public final class DroneBoard {
         break;
       case ATTACK:
         DroneUnit attacker = units.get(action.actorUnitId());
-        applyUnitDamage(units.get(action.targetUnitId()),
+        madeProgress = applyUnitDamage(units.get(action.targetUnitId()),
             configuration.unitAttackDamage(attacker.unitType()));
         break;
       case ATTACK_STRUCTURE:
-        dealStructureDamage(units.get(action.actorUnitId()), action.targetStructureCell());
+        madeProgress = dealStructureDamage(units.get(action.actorUnitId()), action.targetStructureCell());
         break;
       case PRODUCE:
         units.put(nextUnitId, new DroneUnit(nextUnitId, action.producedUnitType(),
@@ -594,8 +753,11 @@ public final class DroneBoard {
         nextUnitId++;
         break;
       case SABOTAGE_OUTPOST:
-        outpostAt(action.targetStructureCell()).ifPresent(
-            outpost -> outpost.disableForDefenderTurns(configuration.outpostDisableDefenderTurns()));
+        OutpostState sabotagedOutpost = outpostAt(action.targetStructureCell()).orElse(null);
+        if (sabotagedOutpost != null && sabotagedOutpost.isActive()) {
+          sabotagedOutpost.disableForDefenderTurns(configuration.outpostDisableDefenderTurns());
+          madeProgress = true;
+        }
         break;
       case SHIELD:
         shieldedUnits.put(action.targetUnitId(), 1);
@@ -610,14 +772,20 @@ public final class DroneBoard {
       default:
         throw new IllegalStateException("Unhandled action type: " + action.type());
     }
+    if (madeProgress) {
+      pliesSinceProgress = 0;
+    } else {
+      pliesSinceProgress++;
+    }
     lastAction = action.toString();
     endTurn();
   }
 
-  private void applyUnitDamage(DroneUnit target, int rawDamage) {
+  private boolean applyUnitDamage(DroneUnit target, int rawDamage) {
     if (target == null) {
-      return;
+      return false;
     }
+    int previousHp = target.hp();
     int reducedDamage = rawDamage;
     if (fortifiedUnits.containsKey(target.id())) {
       reducedDamage = Math.max(0, reducedDamage - 1);
@@ -635,22 +803,26 @@ public final class DroneBoard {
       shieldedUnits.remove(removedId);
       fortifiedUnits.remove(removedId);
     }
+    return target.hp() < previousHp;
   }
 
-  private void dealStructureDamage(DroneUnit attacker, GridPosition targetCell) {
+  private boolean dealStructureDamage(DroneUnit attacker, GridPosition targetCell) {
     int damage = configuration.unitStructureDamage(attacker.unitType());
     if (targetCell.equals(configuration.defenderBasePosition()) && currentPlayer == DronePlayer.ATTACKER) {
+      int previousHp = defenderBaseHp;
       defenderBaseHp = Math.max(0, defenderBaseHp - damage);
-      return;
+      return defenderBaseHp < previousHp;
     }
     if (targetCell.equals(configuration.attackerBasePosition()) && currentPlayer == DronePlayer.DEFENDER) {
+      int previousHp = attackerBaseHp;
       attackerBaseHp = Math.max(0, attackerBaseHp - damage);
-      return;
+      return attackerBaseHp < previousHp;
     }
     for (OutpostState outpost : outposts.values()) {
       if (outpost.position().equals(targetCell) && outpost.isAlive()) {
+        int previousHp = outpost.hp();
         outpost.damage(damage);
-        return;
+        return outpost.hp() < previousHp;
       }
     }
     throw new IllegalStateException("No attackable structure at " + targetCell);
@@ -782,6 +954,15 @@ public final class DroneBoard {
     return false;
   }
 
+  private List<GridPosition> orthogonalNeighbors(GridPosition position) {
+    return List.of(
+        new GridPosition(position.x() + 1, position.y()),
+        new GridPosition(position.x() - 1, position.y()),
+        new GridPosition(position.x(), position.y() + 1),
+        new GridPosition(position.x(), position.y() - 1)
+    );
+  }
+
   private Set<GridPosition> enemyStructureCells(DronePlayer player) {
     Set<GridPosition> structures = new TreeSet<>(
         (left, right) -> left.x() != right.x() ? Integer.compare(left.x(), right.x())
@@ -888,12 +1069,15 @@ public final class DroneBoard {
     }
     builder.append("Shielded Units: ").append(shieldedUnits.keySet()).append('\n');
     builder.append("Fortified Units: ").append(fortifiedUnits.keySet()).append('\n');
+    builder.append("Plies Since Progress: ").append(pliesSinceProgress).append('\n');
     builder.append("Last Action: ").append(lastAction).append('\n');
     Optional<Integer> winner = winnerPlayerId();
     if (winner.isPresent()) {
-      builder.append("Winner: ").append(DronePlayer.fromPlayerId(winner.get()));
+      builder.append("Winner: ").append(DronePlayer.fromPlayerId(winner.get())).append('\n');
+      builder.append("Terminal Reason: ").append(terminalReason().orElseThrow());
     } else {
-      builder.append("Winner: N/A");
+      builder.append("Winner: N/A").append('\n');
+      builder.append("Terminal Reason: N/A");
     }
     return builder.toString();
   }
@@ -918,6 +1102,80 @@ public final class DroneBoard {
     return unit == null ? Optional.empty() : Optional.of(unit.hp());
   }
 
+  DroneUnit unitForScoring(Integer unitId) {
+    if (unitId == null) {
+      return null;
+    }
+    return units.get(unitId);
+  }
+
+  OutpostState outpostForScoring(GridPosition position) {
+    return outpostAt(position).orElse(null);
+  }
+
+  int structureHpForScoring(GridPosition position) {
+    if (position.equals(configuration.attackerBasePosition())) {
+      return attackerBaseHp;
+    }
+    if (position.equals(configuration.defenderBasePosition())) {
+      return defenderBaseHp;
+    }
+    OutpostState outpost = outpostForScoring(position);
+    return outpost == null ? 0 : outpost.hp();
+  }
+
+  int totalOutpostHp() {
+    int total = 0;
+    for (OutpostState outpost : outposts.values()) {
+      total += outpost.hp();
+    }
+    return total;
+  }
+
+  int maximumOutpostHp() {
+    return outposts.size() * configuration.outpostHp();
+  }
+
+  int nearestUnitDistance(DronePlayer player, GridPosition position) {
+    int nearest = Integer.MAX_VALUE;
+    for (DroneUnit unit : units.values()) {
+      if (unit.owner() == player) {
+        nearest = Math.min(nearest, unit.position().manhattanDistance(position));
+      }
+    }
+    return nearest;
+  }
+
+  int unitsWithinDistance(DronePlayer player, GridPosition position, int radius) {
+    int count = 0;
+    for (DroneUnit unit : units.values()) {
+      if (unit.owner() == player && unit.position().manhattanDistance(position) <= radius) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private double attackerPressureOnDefenderBase() {
+    int nearest = nearestUnitDistance(DronePlayer.ATTACKER, configuration.defenderBasePosition());
+    if (nearest == Integer.MAX_VALUE) {
+      return 0D;
+    }
+    int maxDistance = width() + height();
+    return clamp(1D - ((double) nearest / maxDistance), 0D, 1D);
+  }
+
+  private static double ratio(int value, int maxValue) {
+    if (maxValue <= 0) {
+      return 0D;
+    }
+    return clamp((double) value / maxValue, 0D, 1D);
+  }
+
+  private static double clamp(double value, double min, double max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
   public long stateHash() {
     long hash = 1469598103934665603L;
     hash = mix(hash, round);
@@ -925,6 +1183,7 @@ public final class DroneBoard {
     hash = mix(hash, turnEnergy);
     hash = mix(hash, attackerBaseHp);
     hash = mix(hash, defenderBaseHp);
+    hash = mix(hash, pliesSinceProgress);
     hash = mix(hash, nextUnitId);
 
     List<Integer> unitIds = new ArrayList<>(units.keySet());
@@ -970,6 +1229,16 @@ public final class DroneBoard {
       hash = mix(hash, zone.turnsRemaining());
     }
     return hash;
+  }
+
+  private static final class MoveStep {
+    private final GridPosition position;
+    private final int distance;
+
+    private MoveStep(GridPosition position, int distance) {
+      this.position = position;
+      this.distance = distance;
+    }
   }
 
   private static long mix(long hash, int value) {

@@ -19,6 +19,10 @@ public final class DroneConfiguration {
   public static final int DEFAULT_ATTACKER_BASE_HP = 14;
   public static final int DEFAULT_DEFENDER_BASE_HP = 8;
   public static final int DEFAULT_OUTPOST_HP = 4;
+  public static final int DEFAULT_UNIT_CAP_PER_PLAYER = 0;
+  public static final int DEFAULT_NO_PROGRESS_ROUND_LIMIT = 0;
+  public static final int OFFICIAL_NO_PROGRESS_ROUND_LIMIT = 20;
+  public static final int PLAYABLE_AGENT_UNIT_CAP_PER_PLAYER = 10;
 
   public static final int DEFAULT_BASIC_ACTION_COST = 1;
   public static final int DEFAULT_SABOTAGE_COST = 2;
@@ -39,6 +43,8 @@ public final class DroneConfiguration {
   private final int attackerBaseHp;
   private final int defenderBaseHp;
   private final int outpostHp;
+  private final int unitCapPerPlayer;
+  private final int noProgressRoundLimit;
   private final int basicActionCost;
   private final int sabotageCost;
   private final int shieldCost;
@@ -64,7 +70,9 @@ public final class DroneConfiguration {
         attackerBaseHp, defenderBaseHp, outpostHp,
         DEFAULT_BASIC_ACTION_COST, DEFAULT_SABOTAGE_COST, DEFAULT_SHIELD_COST, DEFAULT_FORTIFY_COST,
         DEFAULT_JAM_AREA_COST, DEFAULT_OUTPOST_DISABLE_DEFENDER_TURNS, DEFAULT_FORTIFY_OPPONENT_TURNS,
-        DEFAULT_JAM_AREA_OPPONENT_TURNS, DEFAULT_JAM_RADIUS, defaultUnitRules(),
+        DEFAULT_JAM_AREA_OPPONENT_TURNS, DEFAULT_JAM_RADIUS, DEFAULT_UNIT_CAP_PER_PLAYER,
+        DEFAULT_NO_PROGRESS_ROUND_LIMIT,
+        defaultUnitRules(),
         attackerBasePosition, defenderBasePosition, obstacleCells, outpostPositions, initialUnits);
   }
 
@@ -76,6 +84,38 @@ public final class DroneConfiguration {
       GridPosition attackerBasePosition, GridPosition defenderBasePosition,
       List<GridPosition> obstacleCells, List<GridPosition> outpostPositions,
       List<InitialUnitPlacement> initialUnits) {
+    this(width, height, maxRounds, attackerTurnEnergy, defenderBaseTurnEnergy, outpostEnergyBonus,
+        attackerBaseHp, defenderBaseHp, outpostHp, basicActionCost, sabotageCost, shieldCost,
+        fortifyCost, jamAreaCost, outpostDisableDefenderTurns, fortifyOpponentTurns,
+        jamAreaOpponentTurns, jamRadius, DEFAULT_UNIT_CAP_PER_PLAYER,
+        DEFAULT_NO_PROGRESS_ROUND_LIMIT, unitRules,
+        attackerBasePosition, defenderBasePosition, obstacleCells, outpostPositions, initialUnits);
+  }
+
+  public DroneConfiguration(int width, int height, int maxRounds, int attackerTurnEnergy,
+      int defenderBaseTurnEnergy, int outpostEnergyBonus, int attackerBaseHp, int defenderBaseHp,
+      int outpostHp, int basicActionCost, int sabotageCost, int shieldCost, int fortifyCost,
+      int jamAreaCost, int outpostDisableDefenderTurns, int fortifyOpponentTurns,
+      int jamAreaOpponentTurns, int jamRadius, int unitCapPerPlayer,
+      Map<DroneUnitType, UnitRules> unitRules, GridPosition attackerBasePosition,
+      GridPosition defenderBasePosition, List<GridPosition> obstacleCells,
+      List<GridPosition> outpostPositions, List<InitialUnitPlacement> initialUnits) {
+    this(width, height, maxRounds, attackerTurnEnergy, defenderBaseTurnEnergy, outpostEnergyBonus,
+        attackerBaseHp, defenderBaseHp, outpostHp, basicActionCost, sabotageCost, shieldCost,
+        fortifyCost, jamAreaCost, outpostDisableDefenderTurns, fortifyOpponentTurns,
+        jamAreaOpponentTurns, jamRadius, unitCapPerPlayer, DEFAULT_NO_PROGRESS_ROUND_LIMIT,
+        unitRules, attackerBasePosition, defenderBasePosition, obstacleCells, outpostPositions,
+        initialUnits);
+  }
+
+  public DroneConfiguration(int width, int height, int maxRounds, int attackerTurnEnergy,
+      int defenderBaseTurnEnergy, int outpostEnergyBonus, int attackerBaseHp, int defenderBaseHp,
+      int outpostHp, int basicActionCost, int sabotageCost, int shieldCost, int fortifyCost,
+      int jamAreaCost, int outpostDisableDefenderTurns, int fortifyOpponentTurns,
+      int jamAreaOpponentTurns, int jamRadius, int unitCapPerPlayer, int noProgressRoundLimit,
+      Map<DroneUnitType, UnitRules> unitRules, GridPosition attackerBasePosition,
+      GridPosition defenderBasePosition, List<GridPosition> obstacleCells,
+      List<GridPosition> outpostPositions, List<InitialUnitPlacement> initialUnits) {
     this.width = width;
     this.height = height;
     this.maxRounds = maxRounds;
@@ -85,6 +125,8 @@ public final class DroneConfiguration {
     this.attackerBaseHp = attackerBaseHp;
     this.defenderBaseHp = defenderBaseHp;
     this.outpostHp = outpostHp;
+    this.unitCapPerPlayer = unitCapPerPlayer;
+    this.noProgressRoundLimit = noProgressRoundLimit;
     this.basicActionCost = basicActionCost;
     this.sabotageCost = sabotageCost;
     this.shieldCost = shieldCost;
@@ -139,7 +181,60 @@ public final class DroneConfiguration {
         DEFAULT_FORTIFY_OPPONENT_TURNS,
         DEFAULT_JAM_AREA_OPPONENT_TURNS,
         DEFAULT_JAM_RADIUS,
+        DEFAULT_UNIT_CAP_PER_PLAYER,
+        DEFAULT_NO_PROGRESS_ROUND_LIMIT,
         defaultUnitRules(),
+        new GridPosition(0, midY),
+        new GridPosition(DEFAULT_WIDTH - 1, midY),
+        Collections.emptyList(),
+        outposts,
+        units
+    );
+  }
+
+  public static DroneConfiguration playableAgentConfiguration() {
+    Map<DroneUnitType, UnitRules> rules = new EnumMap<>(defaultUnitRules());
+    rules.put(DroneUnitType.STRIKER, new UnitRules(2, 2, 4, 1, 3));
+    rules.put(DroneUnitType.GUARDIAN, new UnitRules(4, 1, 6, 1, 1));
+
+    int midY = DEFAULT_HEIGHT / 2;
+    List<InitialUnitPlacement> units = new ArrayList<>();
+    units.add(new InitialUnitPlacement(DroneUnitType.STRIKER, new GridPosition(1, midY - 1)));
+    units.add(new InitialUnitPlacement(DroneUnitType.SABOTEUR, new GridPosition(1, midY)));
+    units.add(new InitialUnitPlacement(DroneUnitType.ESCORT, new GridPosition(1, midY + 1)));
+    units.add(new InitialUnitPlacement(DroneUnitType.INTERCEPTOR, new GridPosition(DEFAULT_WIDTH - 2, midY - 2)));
+    units.add(new InitialUnitPlacement(DroneUnitType.INTERCEPTOR, new GridPosition(DEFAULT_WIDTH - 2, midY + 2)));
+    units.add(new InitialUnitPlacement(DroneUnitType.GUARDIAN, new GridPosition(DEFAULT_WIDTH - 2, midY - 1)));
+    units.add(new InitialUnitPlacement(DroneUnitType.JAMMER, new GridPosition(DEFAULT_WIDTH - 2, midY + 1)));
+
+    List<GridPosition> outposts = List.of(
+        new GridPosition(DEFAULT_WIDTH - 4, DEFAULT_HEIGHT / 4),
+        new GridPosition(DEFAULT_WIDTH - 4, midY),
+        new GridPosition(DEFAULT_WIDTH - 4, (DEFAULT_HEIGHT * 3) / 4)
+    );
+
+    return new DroneConfiguration(
+        DEFAULT_WIDTH,
+        DEFAULT_HEIGHT,
+        DEFAULT_MAX_ROUNDS,
+        DEFAULT_ATTACKER_TURN_ENERGY,
+        DEFAULT_DEFENDER_BASE_TURN_ENERGY,
+        DEFAULT_OUTPOST_ENERGY_BONUS,
+        DEFAULT_ATTACKER_BASE_HP,
+        7,
+        3,
+        DEFAULT_BASIC_ACTION_COST,
+        DEFAULT_SABOTAGE_COST,
+        DEFAULT_SHIELD_COST,
+        DEFAULT_FORTIFY_COST,
+        DEFAULT_JAM_AREA_COST,
+        DEFAULT_OUTPOST_DISABLE_DEFENDER_TURNS,
+        DEFAULT_FORTIFY_OPPONENT_TURNS,
+        DEFAULT_JAM_AREA_OPPONENT_TURNS,
+        DEFAULT_JAM_RADIUS,
+        PLAYABLE_AGENT_UNIT_CAP_PER_PLAYER,
+        DEFAULT_NO_PROGRESS_ROUND_LIMIT,
+        rules,
         new GridPosition(0, midY),
         new GridPosition(DEFAULT_WIDTH - 1, midY),
         Collections.emptyList(),
@@ -214,6 +309,14 @@ public final class DroneConfiguration {
 
   public int outpostHp() {
     return outpostHp;
+  }
+
+  public int unitCapPerPlayer() {
+    return unitCapPerPlayer;
+  }
+
+  public int noProgressRoundLimit() {
+    return noProgressRoundLimit;
   }
 
   public int basicActionCost() {
@@ -379,6 +482,12 @@ public final class DroneConfiguration {
     }
     if (attackerTurnEnergy < 0 || defenderBaseTurnEnergy < 0 || outpostEnergyBonus < 0) {
       throw new IllegalArgumentException("Energy values must be >= 0");
+    }
+    if (unitCapPerPlayer < 0) {
+      throw new IllegalArgumentException("unitCapPerPlayer must be >= 0");
+    }
+    if (noProgressRoundLimit < 0) {
+      throw new IllegalArgumentException("noProgressRoundLimit must be >= 0");
     }
     if (attackerBaseHp <= 0 || defenderBaseHp <= 0 || outpostHp <= 0) {
       throw new IllegalArgumentException("HP values must be > 0");

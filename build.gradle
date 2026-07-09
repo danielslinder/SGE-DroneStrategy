@@ -1,3 +1,5 @@
+import java.util.jar.JarFile
+
 plugins {
     id 'java'
 }
@@ -76,12 +78,103 @@ tasks.register('depthFirstSearchAgentJar', Jar) {
     }
 }
 
+tasks.register('monteCarloTreeSearchAgentJar', Jar) {
+    archiveClassifier = 'monte-carlo-tree-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.mcts.MonteCarloTreeSearchAgent",
+                "Agent-Name": "MonteCarloTreeSearchAgent"
+        )
+    }
+}
+
+tasks.register('heuristicMonteCarloTreeSearchAgentJar', Jar) {
+    archiveClassifier = 'heuristic-monte-carlo-tree-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.mcts.HeuristicMonteCarloTreeSearchAgent",
+                "Agent-Name": "HeuristicMonteCarloTreeSearchAgent"
+        )
+    }
+}
+
+tasks.register('greedyObjectiveAgentJar', Jar) {
+    archiveClassifier = 'greedy-objective-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.greedy.GreedyObjectiveAgent",
+                "Agent-Name": "GreedyObjectiveAgent"
+        )
+    }
+}
+
+tasks.register('vanillaMonteCarloTreeSearchAgentJar', Jar) {
+    archiveClassifier = 'vanilla-monte-carlo-tree-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.mcts.VanillaMonteCarloTreeSearchAgent",
+                "Agent-Name": "VanillaMonteCarloTreeSearchAgent"
+        )
+    }
+}
+
+tasks.register('actionFilteredMonteCarloTreeSearchAgentJar', Jar) {
+    archiveClassifier = 'action-filtered-monte-carlo-tree-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.mcts.ActionFilteredMonteCarloTreeSearchAgent",
+                "Agent-Name": "ActionFilteredMonteCarloTreeSearchAgent"
+        )
+    }
+}
+
+tasks.register('heuristicRolloutMonteCarloTreeSearchAgentJar', Jar) {
+    archiveClassifier = 'heuristic-rollout-monte-carlo-tree-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.mcts.HeuristicRolloutMonteCarloTreeSearchAgent",
+                "Agent-Name": "HeuristicRolloutMonteCarloTreeSearchAgent"
+        )
+    }
+}
+
+tasks.register('fullHeuristicMonteCarloTreeSearchAgentJar', Jar) {
+    archiveClassifier = 'full-heuristic-monte-carlo-tree-search-agent'
+    from sourceSets.main.output
+    manifest {
+        attributes(
+                "Sge-Type": "agent",
+                "Agent-Class": "at.ac.tuwien.ifs.sge.agent.mcts.FullHeuristicMonteCarloTreeSearchAgent",
+                "Agent-Name": "FullHeuristicMonteCarloTreeSearchAgent"
+        )
+    }
+}
+
+tasks.register('runDroneExperiments', JavaExec) {
+    group = 'verification'
+    description = 'Runs Drone Tactics benchmark matrices and prints CSV or JSON Lines.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'at.ac.tuwien.ifs.sge.experiment.DroneExperimentRunner'
+}
+
 tasks.register('verifyRandomAgentJar') {
     dependsOn tasks.named('randomAgentJar')
 
     doLast {
         def agentJar = tasks.named('randomAgentJar').get().archiveFile.get().asFile
-        def jarFile = new java.util.jar.JarFile(agentJar)
+        def jarFile = new JarFile(agentJar)
         try {
             def attributes = jarFile.manifest.mainAttributes
             assert attributes.getValue("Sge-Type") == "agent"
@@ -98,7 +191,7 @@ tasks.register('verifyBreadthFirstSearchAgentJar') {
 
     doLast {
         def agentJar = tasks.named('breadthFirstSearchAgentJar').get().archiveFile.get().asFile
-        def jarFile = new java.util.jar.JarFile(agentJar)
+        def jarFile = new JarFile(agentJar)
         try {
             def attributes = jarFile.manifest.mainAttributes
             assert attributes.getValue("Sge-Type") == "agent"
@@ -115,7 +208,7 @@ tasks.register('verifyDepthFirstSearchAgentJar') {
 
     doLast {
         def agentJar = tasks.named('depthFirstSearchAgentJar').get().archiveFile.get().asFile
-        def jarFile = new java.util.jar.JarFile(agentJar)
+        def jarFile = new JarFile(agentJar)
         try {
             def attributes = jarFile.manifest.mainAttributes
             assert attributes.getValue("Sge-Type") == "agent"
@@ -127,8 +220,94 @@ tasks.register('verifyDepthFirstSearchAgentJar') {
     }
 }
 
+tasks.register('verifyMonteCarloTreeSearchAgentJar') {
+    dependsOn tasks.named('monteCarloTreeSearchAgentJar')
+
+    doLast {
+        def agentJar = tasks.named('monteCarloTreeSearchAgentJar').get().archiveFile.get().asFile
+        def jarFile = new JarFile(agentJar)
+        try {
+            def attributes = jarFile.manifest.mainAttributes
+            assert attributes.getValue("Sge-Type") == "agent"
+            assert attributes.getValue("Agent-Class") == "at.ac.tuwien.ifs.sge.agent.mcts.MonteCarloTreeSearchAgent"
+            assert attributes.getValue("Agent-Name") == "MonteCarloTreeSearchAgent"
+        } finally {
+            jarFile.close()
+        }
+    }
+}
+
+tasks.register('verifyHeuristicMonteCarloTreeSearchAgentJar') {
+    dependsOn tasks.named('heuristicMonteCarloTreeSearchAgentJar')
+
+    doLast {
+        def agentJar = tasks.named('heuristicMonteCarloTreeSearchAgentJar').get().archiveFile.get().asFile
+        def jarFile = new JarFile(agentJar)
+        try {
+            def attributes = jarFile.manifest.mainAttributes
+            assert attributes.getValue("Sge-Type") == "agent"
+            assert attributes.getValue("Agent-Class") == "at.ac.tuwien.ifs.sge.agent.mcts.HeuristicMonteCarloTreeSearchAgent"
+            assert attributes.getValue("Agent-Name") == "HeuristicMonteCarloTreeSearchAgent"
+        } finally {
+            jarFile.close()
+        }
+    }
+}
+
+def registerAgentJarVerification = { String taskName, String jarTaskName, String agentClass, String agentName ->
+    tasks.register(taskName) {
+        dependsOn tasks.named(jarTaskName)
+
+        doLast {
+            def agentJar = tasks.named(jarTaskName).get().archiveFile.get().asFile
+            def jarFile = new JarFile(agentJar)
+            try {
+                def attributes = jarFile.manifest.mainAttributes
+                assert attributes.getValue("Sge-Type") == "agent"
+                assert attributes.getValue("Agent-Class") == agentClass
+                assert attributes.getValue("Agent-Name") == agentName
+            } finally {
+                jarFile.close()
+            }
+        }
+    }
+}
+
+registerAgentJarVerification(
+        'verifyGreedyObjectiveAgentJar',
+        'greedyObjectiveAgentJar',
+        'at.ac.tuwien.ifs.sge.agent.greedy.GreedyObjectiveAgent',
+        'GreedyObjectiveAgent')
+registerAgentJarVerification(
+        'verifyVanillaMonteCarloTreeSearchAgentJar',
+        'vanillaMonteCarloTreeSearchAgentJar',
+        'at.ac.tuwien.ifs.sge.agent.mcts.VanillaMonteCarloTreeSearchAgent',
+        'VanillaMonteCarloTreeSearchAgent')
+registerAgentJarVerification(
+        'verifyActionFilteredMonteCarloTreeSearchAgentJar',
+        'actionFilteredMonteCarloTreeSearchAgentJar',
+        'at.ac.tuwien.ifs.sge.agent.mcts.ActionFilteredMonteCarloTreeSearchAgent',
+        'ActionFilteredMonteCarloTreeSearchAgent')
+registerAgentJarVerification(
+        'verifyHeuristicRolloutMonteCarloTreeSearchAgentJar',
+        'heuristicRolloutMonteCarloTreeSearchAgentJar',
+        'at.ac.tuwien.ifs.sge.agent.mcts.HeuristicRolloutMonteCarloTreeSearchAgent',
+        'HeuristicRolloutMonteCarloTreeSearchAgent')
+registerAgentJarVerification(
+        'verifyFullHeuristicMonteCarloTreeSearchAgentJar',
+        'fullHeuristicMonteCarloTreeSearchAgentJar',
+        'at.ac.tuwien.ifs.sge.agent.mcts.FullHeuristicMonteCarloTreeSearchAgent',
+        'FullHeuristicMonteCarloTreeSearchAgent')
+
 tasks.named('build') {
     dependsOn tasks.named('verifyRandomAgentJar')
     dependsOn tasks.named('verifyBreadthFirstSearchAgentJar')
     dependsOn tasks.named('verifyDepthFirstSearchAgentJar')
+    dependsOn tasks.named('verifyMonteCarloTreeSearchAgentJar')
+    dependsOn tasks.named('verifyHeuristicMonteCarloTreeSearchAgentJar')
+    dependsOn tasks.named('verifyGreedyObjectiveAgentJar')
+    dependsOn tasks.named('verifyVanillaMonteCarloTreeSearchAgentJar')
+    dependsOn tasks.named('verifyActionFilteredMonteCarloTreeSearchAgentJar')
+    dependsOn tasks.named('verifyHeuristicRolloutMonteCarloTreeSearchAgentJar')
+    dependsOn tasks.named('verifyFullHeuristicMonteCarloTreeSearchAgentJar')
 }

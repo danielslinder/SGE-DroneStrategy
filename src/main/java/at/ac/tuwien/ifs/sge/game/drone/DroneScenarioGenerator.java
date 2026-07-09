@@ -20,6 +20,31 @@ final class DroneScenarioGenerator {
   }
 
   static DroneConfiguration generate(int width, int height, long seed) {
+    return generate(width, height, seed, OUTPOST_COUNT, obstacleCount(width, height),
+        DroneConfiguration.DEFAULT_UNIT_CAP_PER_PLAYER, DroneConfiguration.DEFAULT_MAX_ROUNDS,
+        DroneConfiguration.DEFAULT_ATTACKER_TURN_ENERGY,
+        DroneConfiguration.DEFAULT_DEFENDER_BASE_TURN_ENERGY,
+        DroneConfiguration.DEFAULT_OUTPOST_ENERGY_BONUS,
+        DroneConfiguration.DEFAULT_ATTACKER_BASE_HP,
+        DroneConfiguration.DEFAULT_DEFENDER_BASE_HP,
+        DroneConfiguration.DEFAULT_OUTPOST_HP,
+        DroneConfiguration.defaultUnitRules());
+  }
+
+  static DroneConfiguration generate(int width, int height, long seed, int outpostCount,
+      int obstacleCount, int unitCapPerPlayer, int maxRounds, int attackerEnergy,
+      int defenderEnergy, int outpostEnergyBonus, int attackerBaseHp, int defenderBaseHp,
+      int outpostHp, java.util.Map<DroneUnitType, DroneConfiguration.UnitRules> unitRules) {
+    return generate(width, height, seed, outpostCount, obstacleCount, unitCapPerPlayer, maxRounds,
+        attackerEnergy, defenderEnergy, outpostEnergyBonus, attackerBaseHp, defenderBaseHp,
+        outpostHp, DroneConfiguration.DEFAULT_NO_PROGRESS_ROUND_LIMIT, unitRules);
+  }
+
+  static DroneConfiguration generate(int width, int height, long seed, int outpostCount,
+      int obstacleCount, int unitCapPerPlayer, int maxRounds, int attackerEnergy,
+      int defenderEnergy, int outpostEnergyBonus, int attackerBaseHp, int defenderBaseHp,
+      int outpostHp, int noProgressRoundLimit,
+      java.util.Map<DroneUnitType, DroneConfiguration.UnitRules> unitRules) {
     if (width < 4 || height < 3) {
       throw new IllegalArgumentException("Board size too small: " + width + "x" + height);
     }
@@ -28,23 +53,35 @@ final class DroneScenarioGenerator {
     GridPosition defenderBase = new GridPosition(width - 1, height / 2);
 
     for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      List<GridPosition> outposts = selectOutposts(width, height, attackerBase, defenderBase, random);
+      List<GridPosition> outposts = selectOutposts(width, height, attackerBase, defenderBase, outpostCount, random);
       List<DroneConfiguration.InitialUnitPlacement> units =
           selectInitialUnits(width, height, attackerBase, defenderBase, outposts, random);
       List<GridPosition> obstacles = selectObstacles(width, height, attackerBase, defenderBase, outposts, units,
-          random);
+          obstacleCount, random);
 
       if (hasCrossBoardPath(width, height, obstacles, outposts, attackerBase, defenderBase)) {
         return new DroneConfiguration(
             width,
             height,
-            DroneConfiguration.DEFAULT_MAX_ROUNDS,
-            DroneConfiguration.DEFAULT_ATTACKER_TURN_ENERGY,
-            DroneConfiguration.DEFAULT_DEFENDER_BASE_TURN_ENERGY,
-            DroneConfiguration.DEFAULT_OUTPOST_ENERGY_BONUS,
-            DroneConfiguration.DEFAULT_ATTACKER_BASE_HP,
-            DroneConfiguration.DEFAULT_DEFENDER_BASE_HP,
-            DroneConfiguration.DEFAULT_OUTPOST_HP,
+            maxRounds,
+            attackerEnergy,
+            defenderEnergy,
+            outpostEnergyBonus,
+            attackerBaseHp,
+            defenderBaseHp,
+            outpostHp,
+            DroneConfiguration.DEFAULT_BASIC_ACTION_COST,
+            DroneConfiguration.DEFAULT_SABOTAGE_COST,
+            DroneConfiguration.DEFAULT_SHIELD_COST,
+            DroneConfiguration.DEFAULT_FORTIFY_COST,
+            DroneConfiguration.DEFAULT_JAM_AREA_COST,
+            DroneConfiguration.DEFAULT_OUTPOST_DISABLE_DEFENDER_TURNS,
+            DroneConfiguration.DEFAULT_FORTIFY_OPPONENT_TURNS,
+            DroneConfiguration.DEFAULT_JAM_AREA_OPPONENT_TURNS,
+            DroneConfiguration.DEFAULT_JAM_RADIUS,
+            unitCapPerPlayer,
+            noProgressRoundLimit,
+            unitRules,
             attackerBase,
             defenderBase,
             obstacles,
@@ -59,16 +96,16 @@ final class DroneScenarioGenerator {
   }
 
   private static List<GridPosition> selectOutposts(int width, int height, GridPosition attackerBase,
-      GridPosition defenderBase, Random random) {
+      GridPosition defenderBase, int outpostCount, Random random) {
     List<GridPosition> candidates = outpostCandidates(width, height, attackerBase, defenderBase, true);
-    if (candidates.size() < OUTPOST_COUNT) {
+    if (candidates.size() < outpostCount) {
       candidates = outpostCandidates(width, height, attackerBase, defenderBase, false);
     }
-    if (candidates.size() < OUTPOST_COUNT) {
+    if (candidates.size() < outpostCount) {
       throw new IllegalArgumentException("Not enough valid outpost cells for " + width + "x" + height);
     }
     Collections.shuffle(candidates, random);
-    return sortedCopy(candidates.subList(0, OUTPOST_COUNT));
+    return sortedCopy(candidates.subList(0, outpostCount));
   }
 
   private static List<GridPosition> outpostCandidates(int width, int height, GridPosition attackerBase,
@@ -145,7 +182,7 @@ final class DroneScenarioGenerator {
 
   private static List<GridPosition> selectObstacles(int width, int height, GridPosition attackerBase,
       GridPosition defenderBase, List<GridPosition> outposts,
-      List<DroneConfiguration.InitialUnitPlacement> units, Random random) {
+      List<DroneConfiguration.InitialUnitPlacement> units, int requestedObstacleCount, Random random) {
     Set<GridPosition> reserved = new HashSet<>(outposts);
     reserved.add(attackerBase);
     reserved.add(defenderBase);
@@ -162,7 +199,7 @@ final class DroneScenarioGenerator {
         }
       }
     }
-    int obstacleCount = Math.min(obstacleCount(width, height), candidates.size());
+    int obstacleCount = Math.min(requestedObstacleCount, candidates.size());
     return sortedCopy(generateMountainObstacles(candidates, obstacleCount, random));
   }
 
